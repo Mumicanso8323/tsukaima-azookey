@@ -13,6 +13,7 @@ import UIKit
 final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication,
                       didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        VaultExportFile.removeAll()  // 書き出しの途中で終了して残った CSV を消す
         TsukaimaLocationService.shared.applicationDidLaunchOrForeground()
         BGTaskScheduler.shared.register(forTaskWithIdentifier: TsukaimaPhotoBackup.backgroundTaskIdentifier, using: nil) { task in
             guard let refreshTask = task as? BGAppRefreshTask else { task.setTaskCompleted(success: false); return }

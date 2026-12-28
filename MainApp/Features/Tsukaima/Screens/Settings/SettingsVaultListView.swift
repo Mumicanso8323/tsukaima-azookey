@@ -57,7 +57,8 @@ struct SettingsVaultListView: View {
     @State private var reveal: SettingsVaultSite?
     @State private var confirmDelete: SettingsVaultSite?
     @State private var confirmExport = false
-    @State private var exporting = false
+    @State private var exportTask: Task<Void, Never>?
+    @Environment(\.scenePhase) private var scenePhase
     @State private var exported: VaultExportFile?
     @State private var message: String?
     @State private var touched: String?
@@ -92,16 +93,16 @@ struct SettingsVaultListView: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button { confirmExport = true } label: {
-                    if exporting { ProgressView() } else { Label("書き出し", systemImage: "square.and.arrow.up") }
+                    if exportTask != nil { ProgressView() } else { Label("書き出し", systemImage: "square.and.arrow.up") }
                 }
-                .disabled(exporting || sites.isEmpty)
+                .disabled(exportTask != nil || sites.isEmpty)
                 .accessibilityIdentifier("vault.export")
             }
         }
         .vaultRevealSheet($reveal)
-        .sheet(item: $exported, onDismiss: VaultExportFile.removeAll) { VaultShareSheet(url: $0.url) }
+        .sheet(item: $exported, onDismiss: VaultExportFile.removeAll) { VaultSavePicker(url: $0.url) }
         .confirmationDialog("金庫の\(sites.count)件を書き出しますか", isPresented: $confirmExport, titleVisibility: .visible) {
-            Button("CSV で書き出す(Face ID)") { Task { await export() } }
+            Button("CSV で書き出す(Face ID)") { exportTask = Task { await export() } }
         } message: {
             Text("ID・パスワード・2 段階認証の鍵が、暗号化されずにそのまま入ります。使い終わったらファイルを消してください。")
         }
@@ -117,7 +118,11 @@ struct SettingsVaultListView: View {
         } message: {
             Text(message ?? "")
         }
-        .onAppear { if exported == nil { VaultExportFile.removeAll() } }
+        // 値の画面と同じく、アプリを離れたら書き出しをやめてファイルを消す(.inactive は Face ID の最中にもなるので何もしない)
+        .onChange(of: scenePhase) { _, phase in
+            if VaultScenePolicy.shouldClose(phase) { stopExport() }
+        }
+        .onDisappear { stopExport() }
     }
 
     private func row(_ v: SettingsVaultSite) -> some View {
@@ -165,13 +170,21 @@ struct SettingsVaultListView: View {
     }
 
     private func export() async {
-        exporting = true
-        defer { exporting = false }
+        defer { exportTask = nil }
         do {
-            exported = try VaultExportFile(csv: try await VaultAPI.exportCSV())
+            let csv = try await VaultAPI.exportCSV()
+            try Task.checkCancellation()  // 離れた後に届いた値はファイルにしない
+            exported = try VaultExportFile(csv: csv)
         } catch {
+            if Task.isCancelled || error is CancellationError { return }
             message = CSNet.message(error, fallback: "書き出せませんでした")
         }
+    }
+
+    private func stopExport() {
+        exportTask?.cancel()
+        exported = nil
+        VaultExportFile.removeAll()
     }
 }
 
@@ -190,7 +203,7 @@ struct VaultSiteLabel: View {
     }
 }
 
-/// 書き出した CSV。共有の画面が閉じたら消す(残っていれば次に一覧を開いた時にも消す)。
+/// 書き出した CSV。保存の画面が閉じた時・一覧やアプリを離れた時・アプリの起動時に消す。
 struct VaultExportFile: Identifiable {
     let id = UUID()
     let url: URL
@@ -207,10 +220,11 @@ struct VaultExportFile: Identifiable {
     static func removeAll() { try? FileManager.default.removeItem(at: folder) }
 }
 
-private struct VaultShareSheet: UIViewControllerRepresentable {
+/// 保存先を本人が選ぶ画面。共有の画面は、コピーで他の端末のクリップボードへ流れるので使わない。
+private struct VaultSavePicker: UIViewControllerRepresentable {
     let url: URL
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: [url], applicationActivities: nil)
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        UIDocumentPickerViewController(forExporting: [url], asCopy: true)
     }
-    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+    func updateUIViewController(_ controller: UIDocumentPickerViewController, context: Context) {}
 }
