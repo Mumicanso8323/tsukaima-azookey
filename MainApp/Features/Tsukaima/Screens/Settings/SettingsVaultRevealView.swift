@@ -15,6 +15,12 @@ struct SettingsVaultSecret: Decodable, Sendable, Equatable {
     var deletedAt: Int?
 }
 
+/// POST /api/vault/export の応答(保存・ログ出力は絶対にしない)
+struct SettingsVaultExport: Decodable, Sendable {
+    var csv: String
+    var count: Int
+}
+
 struct SettingsVaultHistoryEntry: Decodable, Sendable, Equatable {
     var at: Int
     var login: String?
@@ -94,6 +100,14 @@ enum VaultAPI {
     /// 同じ項目の取得が進行中なら、それに相乗りする(Face ID を重ねない)。
     static func reveal(_ site: String) async throws -> SettingsVaultSecret {
         try await revealCoalescer.run(site) { try await revealOnce(site) }
+    }
+
+    /// 全項目の CSV。値を見る時と同じく、押すたびに Face ID を取り直す。
+    static func exportCSV() async throws -> String {
+        if isMock { return "Title,URL,Username,Password,Notes,OTPAuth\r\nmock,,mock-user@example.invalid,MOCK-pw-0000-fake,,\r\n" }
+        await TsukaimaAPI.shared.clearElevation()
+        return try await CSNet.send("POST", "/api/vault/export", json: [:], signed: true, stepup: true,
+                                    as: SettingsVaultExport.self).csv
     }
 
     static func cancelReveal(_ site: String) { revealCoalescer.cancel(site) }

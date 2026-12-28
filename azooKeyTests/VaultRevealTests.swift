@@ -11,6 +11,24 @@ import XCTest
 
 @MainActor
 final class VaultRevealTests: XCTestCase {
+    func testIndexIgnoresCaseAndGroups() {
+        let names = ["Banana", "apple", "Amazon", "bose", "X", "x", "ナコタス", "1Password"]
+        let sites = names.map { SettingsVaultSite(site: $0, login: true, password: true, totp: false, history: 0) }
+        let groups = VaultIndex.groups(sites)
+        XCTAssertEqual(groups.map(\.id), ["#", "A", "B", "X", "他"])
+        XCTAssertEqual(groups.flatMap(\.sites).map(\.site), ["1Password", "Amazon", "apple", "Banana", "bose", "x", "X", "ナコタス"])
+        XCTAssertEqual(VaultIndex.groups(sites, query: " AMA ").flatMap(\.sites).map(\.site), ["Amazon"])
+        XCTAssertEqual(VaultIndex.slot(y: 300, height: 100, count: 5), 4)
+        XCTAssertNil(VaultIndex.slot(y: 1, height: 0, count: 5))
+    }
+
+    func testExportFileIsRemoved() throws {
+        let f = try VaultExportFile(csv: "Title\r\nFAKE\r\n")
+        XCTAssertEqual(try String(contentsOf: f.url, encoding: .utf8), "Title\r\nFAKE\r\n")
+        VaultExportFile.removeAll()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: f.url.path))
+    }
+
     func testDecodeWithTotp() throws {
         let json: [String: Any] = ["site": "s", "login": "u@example.invalid", "password": "FAKE", "totp": "123456", "totp_left": 12]
         let s = try CSNet.decode(json, as: SettingsVaultSecret.self)

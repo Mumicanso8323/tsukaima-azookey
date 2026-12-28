@@ -141,27 +141,33 @@ struct SettingsVaultSection: View {
     @State private var msg: String?
     @State private var confirmDelete: SettingsVaultSite?
     @State private var overwriteName: String?
+    @State private var deleteError: String?
+    /// この件数までは設定の画面にそのまま並べる
+    private static let inlineMax = 8
 
     var body: some View {
         Section {
             if let sites {
                 if sites.isEmpty { Text("まだありません").foregroundStyle(.secondary) }
-                ForEach(sites) { v in
-                    HStack {
-                        Button { reveal = v } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(v.site).foregroundStyle(.primary)
-                                Text("\(v.login == true ? "ID ✓" : "ID -") ・ \(v.password == true ? "PW ✓" : "PW -") ・ \(v.totp == true ? "2FA ✓" : "2FA -")\((v.history ?? 0) > 0 ? " ・ 履歴 \(v.history ?? 0)" : "")")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
+                if sites.count > Self.inlineMax {
+                    // 件数が多い時は、索引と検索のある一覧へ
+                    NavigationLink("一覧を開く(\(sites.count)件)") {
+                        SettingsVaultListView(sites: sites) { name in
+                            await delete(name)
+                            return deleteError
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("vault.row.\(v.site)")
-                        .accessibilityHint("Face ID で値を表示します")
-                        Button("削除", role: .destructive) { confirmDelete = v }
-                            .buttonStyle(.borderless)
+                    }
+                    .accessibilityIdentifier("vault.open")
+                } else {
+                    ForEach(VaultIndex.groups(sites).flatMap(\.sites)) { v in
+                        HStack {
+                            Button { reveal = v } label: { VaultSiteLabel(site: v) }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("vault.row.\(v.site)")
+                                .accessibilityHint("Face ID で値を表示します")
+                            Button("削除", role: .destructive) { confirmDelete = v }
+                                .buttonStyle(.borderless)
+                        }
                     }
                 }
             } else {
@@ -255,8 +261,10 @@ struct SettingsVaultSection: View {
             try await CSNet.fire("DELETE", "/api/vault/\(CSNet.seg(name))", stepup: true)
             sites = try await CSNet.send("GET", "/api/vault", stepup: true, as: [SettingsVaultSite].self)
             msg = nil
+            deleteError = nil
         } catch {
             msg = "削除できませんでした: " + CSNet.message(error)
+            deleteError = msg
         }
     }
 }
