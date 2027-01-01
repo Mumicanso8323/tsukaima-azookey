@@ -6,8 +6,8 @@ import SwiftUI
 /// rec は environmentObject でも配って、今日タブがその場で録音の開始/停止をできるようにする。
 struct AppTabView: View {
     @EnvironmentObject private var router: AppRouter
-    @StateObject private var rec = TsukaimaRecorderEngine.shared
-    @StateObject private var alarm = TsukaimaAlarm()
+    @StateObject private var rec = TsukaimaPerf.shared.measure("recorder.init") { TsukaimaRecorderEngine.shared }
+    @StateObject private var alarm = TsukaimaPerf.shared.measure("alarm.init") { TsukaimaAlarm() }
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
@@ -37,7 +37,11 @@ struct AppTabView: View {
                 .tag(AppRouter.Tab.settings)
         }
         .environmentObject(rec)
-        .onAppear { showAlarmIfNeeded() }
+        .onAppear {
+            TsukaimaPerf.shared.sinceLaunch("tabs")
+            showAlarmIfNeeded()
+        }
+        .onChange(of: router.selectedTab) { _, tab in TsukaimaPerf.shared.transition("tab.\(tab)") }
         .onChange(of: alarm.phase) { _, _ in showAlarmIfNeeded() }
         .onChange(of: phase, initial: true) { _, p in
             TsukaimaLog.add("scene \(p)")
@@ -48,18 +52,23 @@ struct AppTabView: View {
                 if p == .active { rec.foreground() }
                 return
             }
+            let perf = TsukaimaPerf.shared
+            perf.setActive(p == .active)
             if p == .active {
-                TsukaimaProvision.report()
-                TsukaimaLog.upload()
+                // 重さの調査: 前面に戻るたびの処理を 1 つずつ測る(順番と中身は変えない)
+                perf.measure("fg.provision") { TsukaimaProvision.report() }
+                perf.measure("fg.log") { TsukaimaLog.upload() }
                 Task { await TsukaimaDiagnostics.shared.uploadKeyboardBreadcrumb() }
-                TsukaimaImeDictSync.refreshIfNeeded()
-                rec.foreground()
-                alarm.applicationDidLaunchOrForeground()  // 目覚ましの生存と AlarmKit の保険を点検し直す
+                perf.measure("fg.imeDict") { TsukaimaImeDictSync.refreshIfNeeded() }
+                perf.measure("fg.recorder") { rec.foreground() }
+                perf.measure("fg.alarm") { alarm.applicationDidLaunchOrForeground() }  // 目覚ましの生存と AlarmKit の保険を点検し直す
                 showAlarmIfNeeded()
-                TsukaimaDeviceAuth.refreshStepupKeyIfNeeded()
-                TsukaimaLocationService.shared.applicationDidLaunchOrForeground()
-                TsukaimaPhotoBackup.shared.applicationDidLaunchOrForeground()
+                perf.measure("fg.stepupKey") { TsukaimaDeviceAuth.refreshStepupKeyIfNeeded() }
+                perf.measure("fg.location") { TsukaimaLocationService.shared.applicationDidLaunchOrForeground() }
+                perf.measure("fg.photoBackup") { TsukaimaPhotoBackup.shared.applicationDidLaunchOrForeground() }
+                perf.mark("fg.done")
             } else if p == .background {
+                perf.flush()
                 TsukaimaLocationService.shared.applicationDidEnterBackground()
                 TsukaimaPhotoBackup.shared.applicationDidEnterBackground()
             }
@@ -111,6 +120,7 @@ struct HomeTabView: View {
             }
             .pickerStyle(.segmented)
             .accessibilityIdentifier("home.segments")
+            .onChange(of: segmentRaw) { _, v in TsukaimaPerf.shared.transition("home.\(v)") }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
             Group {

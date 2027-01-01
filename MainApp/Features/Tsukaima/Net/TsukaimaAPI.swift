@@ -45,6 +45,11 @@ final class TsukaimaAPI {
         try decode(try await perform("GET", path, query: query, body: nil, contentType: nil, signed: false, stepup: false))
     }
 
+    /// 応答の本文をそのまま返す(端末に残して次に開いた時に使う)
+    func getData(_ path: String, query: [String: String] = [:]) async throws -> Data {
+        try await perform("GET", path, query: query, body: nil, contentType: nil, signed: false, stepup: false)
+    }
+
     func getJSON(_ path: String, query: [String: String] = [:]) async throws -> Any {
         try parse(try await perform("GET", path, query: query, body: nil, contentType: nil, signed: false, stepup: false))
     }
@@ -111,6 +116,13 @@ final class TsukaimaAPI {
         }
 
         let result: (Data, URLResponse)
+        let sentAt = Date()
+        defer {
+            let sec = Date().timeIntervalSince(sentAt)
+            if sec >= 1, path != "/api/device/log" {
+                TsukaimaPerf.shared.add(String(format: "request %@ %@ %.1fs", req.httpMethod ?? "", path, sec))
+            }
+        }
         do {
             result = try await session.data(for: req)
         } catch {

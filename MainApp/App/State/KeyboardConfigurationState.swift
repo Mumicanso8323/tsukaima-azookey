@@ -14,7 +14,7 @@ final class KeyboardConfigurationState: ObservableObject {
 
         self.japaneseLayout = japaneseKeyboardLayout
         self.englishLayout = englishKeyboardLayout
-        self.custardManager = CustardManager.load()
+        self.custardManager = TsukaimaPerf.shared.measure("custard.load") { CustardManager.load() }
 
         SemiStaticStates.shared.setHapticsAvailable()
         SemiStaticStates.shared.setScreenWidth(UIScreen.main.bounds.width)

@@ -31,7 +31,7 @@ enum AppLaunchTasks {
         } catch {
             print(error)
         }
-        UserDictionaryMigrationRunner.runIfNeeded()
+        TsukaimaPerf.shared.measure("userDict.migration") { UserDictionaryMigrationRunner.runIfNeeded() }
 
         // 使い魔: MetricKit 購読・ビルド番号・キーボードのパンくずを hub へ(docs/tsukaima-native-plan.md)。
         TsukaimaDiagnostics.shared.start()
