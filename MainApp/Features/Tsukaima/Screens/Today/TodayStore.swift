@@ -6,9 +6,21 @@ import Foundation
 final class TodayStore: ObservableObject {
     typealias Fetch = @MainActor (_ path: String, _ query: [String: String]) async throws -> Data
 
-    static let shared = TodayStore(
-        fetch: { try await TsukaimaAPI.shared.getData($0, query: $1) },
-        cacheURL: TodayStore.defaultCacheURL)
+    static let shared = ProcessInfo.processInfo.arguments.contains("--today-mock")
+        ? TodayStore.mock()
+        : TodayStore(fetch: { try await TsukaimaAPI.shared.getData($0, query: $1) },
+                     cacheURL: TodayStore.defaultCacheURL)
+
+    /// UI テスト専用: 前回の内容(確認待ちの注文つき)だけがあり、読み直しが終わらない状態
+    private static func mock() -> TodayStore {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("today-mock.json")
+        let today = #"{"orders":[{"id":1,"status":"pending","site":"見本の店","summary":"見本の注文","items":["見本の品 ×1"],"total":"合計 ¥1,000"}],"deadlines":[]}"#
+        try? JSONEncoder().encode(Cache(at: Date(), raw: ["today": Data(today.utf8)])).write(to: url)
+        return TodayStore(fetch: { _, _ in
+            try await Task.sleep(nanoseconds: 600_000_000_000)
+            return Data()
+        }, cacheURL: url)
+    }
 
     struct Item: Hashable {
         let item: TodayJSON
