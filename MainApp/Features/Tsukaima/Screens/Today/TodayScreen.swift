@@ -80,8 +80,10 @@ struct TodayHomeView: View {
 
     /// 前回の内容を出している間の 1 行。更新に失敗した時は押して読み直せる
     private func staleRow(_ stale: TodayStore.Stale) -> some View {
-        let clock = Date.FormatStyle().hour().minute()
-        let time = stale.at.formatted(stale.sameDay ? clock : clock.month().day())
+        // 端末の言語や 12 時間表示の設定に左右されない形(アプリのほかの時刻と同じ)
+        let c = Calendar.current.dateComponents([.month, .day, .hour, .minute], from: stale.at)
+        let hm = String(format: "%d:%02d", c.hour ?? 0, c.minute ?? 0)
+        let time = stale.sameDay ? hm : "\(c.month ?? 0)/\(c.day ?? 0) \(hm)"
         return HStack(spacing: 8) {
             if store.loading { ProgressView().controlSize(.small) }
             Text("\(time) の内容")
