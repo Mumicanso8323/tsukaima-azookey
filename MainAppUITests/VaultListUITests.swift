@@ -78,4 +78,26 @@ final class VaultListUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 2)
         keep("vault-export-picker")
     }
+
+    /// アプリのフォルダに書き出した CSV が残っている時: 金庫の画面と一覧に知らせが出て、確認を押した時だけ消える
+    func testLeftoverExportIsReportedAndDeletedOnlyAfterConfirm() {
+        app.terminate()
+        app.launchArguments = ["--vault-mock", "--vault-many", "--vault-leftover"]
+        app.launch()
+        let warning = element("vault.leftover")
+        XCTAssertTrue(warning.waitForExistence(timeout: 30), "金庫の画面に知らせが出ない")
+        openList()
+        XCTAssertTrue(warning.waitForExistence(timeout: 10), "一覧に知らせが出ない")
+        keep("vault-leftover")
+        element("vault.leftover.delete").tap()
+        let confirm = app.buttons["CSV を削除する"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5), "確認なしで消える")
+        XCTAssertTrue(warning.exists)
+        keep("vault-leftover-confirm")
+        confirm.tap()
+        let gone = NSPredicate(format: "exists == false")
+        XCTAssertEqual(XCTWaiter().wait(for: [expectation(for: gone, evaluatedWith: warning)], timeout: 10),
+                       .completed, "削除しても知らせが残る")
+    }
+
 }

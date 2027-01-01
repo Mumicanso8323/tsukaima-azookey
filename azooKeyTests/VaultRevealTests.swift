@@ -29,6 +29,36 @@ final class VaultRevealTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: f.url.path))
     }
 
+    func testLeftoverFindsOnlyOurExportsAndKeepsOthers() throws {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("leftover-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: dir) }
+        let ours = "Title,URL,Username,Password,Notes,OTPAuth\r\nfake,,u,p,,\r\n"
+        func put(_ path: String, _ text: String) throws -> URL {
+            let url = dir.appendingPathComponent(path)
+            try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(text.utf8).write(to: url)
+            return url
+        }
+        _ = try put("tsukaima-vault-passwords.csv", ours)
+        _ = try put("sub/tsukaima-vault-passwords 2.csv", ours)
+        _ = try put("old/passwords.csv", ours)
+        let apple = try put("apple/Passwords.csv", ours)
+        let otherHeader = try put("other/passwords.csv", "name,url\r\n")
+        let memo = try put("memo.csv", ours)
+        let found = VaultLeftover.find(in: dir)
+        XCTAssertEqual(Set(found.map(\.lastPathComponent)), ["tsukaima-vault-passwords.csv", "tsukaima-vault-passwords 2.csv", "passwords.csv"])
+        XCTAssertEqual(found.count, 3)
+        for url in found {
+            var fresh = URL(fileURLWithPath: url.path)
+            fresh.removeAllCachedResourceValues()
+            XCTAssertEqual(try fresh.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+        }
+        VaultLeftover.delete(found + [memo])
+        XCTAssertTrue(VaultLeftover.find(in: dir).isEmpty)
+        for url in [apple, otherHeader, memo] { XCTAssertTrue(fm.fileExists(atPath: url.path), url.path) }
+    }
+
     func testDecodeWithTotp() throws {
         let json: [String: Any] = ["site": "s", "login": "u@example.invalid", "password": "FAKE", "totp": "123456", "totp_left": 12]
         let s = try CSNet.decode(json, as: SettingsVaultSecret.self)

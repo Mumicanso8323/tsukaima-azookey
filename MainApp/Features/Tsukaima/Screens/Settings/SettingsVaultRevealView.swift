@@ -288,6 +288,15 @@ struct VaultMockHarness: View {
     @State private var reveal: SettingsVaultSite?
     @State private var tick = 0
 
+    /// `--vault-leftover`(UI テスト専用)の時は、残った書き出しの見本を画面より先に 1 回だけ置く
+    private static let seedLeftover: Void = {
+        guard ProcessInfo.processInfo.arguments.contains("--vault-leftover") else { return }
+        let file = VaultLeftover.documents.appendingPathComponent("\(VaultLeftover.exportStem).csv")
+        try? Data("Title,URL,Username,Password,Notes,OTPAuth\r\n".utf8).write(to: file)
+    }()
+
+    init() { _ = Self.seedLeftover }
+
     var body: some View {
         NavigationStack {
             Form {

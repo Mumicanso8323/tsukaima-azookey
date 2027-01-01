@@ -62,11 +62,15 @@ struct SettingsVaultListView: View {
     @State private var exported: VaultExportFile?
     @State private var message: String?
     @State private var touched: String?
+    @State private var leftovers: [URL] = []
 
     var body: some View {
         let groups = VaultIndex.groups(sites, query: query)
         ScrollViewReader { proxy in
             List {
+                if !leftovers.isEmpty {
+                    VaultLeftoverRow(files: leftovers) { leftovers = VaultLeftover.find() }
+                }
                 ForEach(groups) { g in
                     Section {
                         ForEach(g.sites) { row($0) }
@@ -100,7 +104,11 @@ struct SettingsVaultListView: View {
             }
         }
         .vaultRevealSheet($reveal)
-        .sheet(item: $exported, onDismiss: VaultExportFile.removeAll) { VaultSavePicker(url: $0.url) }
+        .sheet(item: $exported, onDismiss: {
+            VaultExportFile.removeAll()
+            leftovers = VaultLeftover.find()  // アプリのフォルダへ保存した直後に知らせる
+        }) { VaultSavePicker(url: $0.url) }
+        .onAppear { leftovers = VaultLeftover.find() }
         .confirmationDialog("金庫の\(sites.count)件を書き出しますか", isPresented: $confirmExport, titleVisibility: .visible) {
             Button("CSV で書き出す(Face ID)") { exportTask = Task { await export() } }
         } message: {
@@ -121,6 +129,7 @@ struct SettingsVaultListView: View {
         // 値の画面と同じく、アプリを離れたら書き出しをやめてファイルを消す(.inactive は Face ID の最中にもなるので何もしない)
         .onChange(of: scenePhase) { _, phase in
             if VaultScenePolicy.shouldClose(phase) { stopExport() }
+            if phase == .active { leftovers = VaultLeftover.find() }
         }
         .onDisappear { stopExport() }
     }
@@ -213,7 +222,7 @@ struct VaultExportFile: Identifiable {
     init(csv: String) throws {
         Self.removeAll()
         try FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
-        url = Self.folder.appendingPathComponent("passwords.csv")
+        url = Self.folder.appendingPathComponent("\(VaultLeftover.exportStem).csv")
         try Data(csv.utf8).write(to: url, options: [.atomic, .completeFileProtection])
     }
 

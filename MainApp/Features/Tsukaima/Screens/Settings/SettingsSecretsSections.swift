@@ -142,11 +142,16 @@ struct SettingsVaultSection: View {
     @State private var confirmDelete: SettingsVaultSite?
     @State private var overwriteName: String?
     @State private var deleteError: String?
+    @State private var leftovers: [URL] = []
+    @Environment(\.scenePhase) private var scenePhase
     /// この件数までは設定の画面にそのまま並べる
     private static let inlineMax = 8
 
     var body: some View {
         Section {
+            if !leftovers.isEmpty {
+                VaultLeftoverRow(files: leftovers) { leftovers = VaultLeftover.find() }
+            }
             if let sites {
                 if sites.isEmpty { Text("まだありません").foregroundStyle(.secondary) }
                 if sites.count > Self.inlineMax {
@@ -201,6 +206,9 @@ struct SettingsVaultSection: View {
             if let msg { Text(msg).font(.footnote) }
         } header: {
             Text("ログイン情報の金庫")
+                // 一覧から戻った時も調べ直す
+                .onAppear { leftovers = VaultLeftover.find() }
+                .onChange(of: scenePhase) { _, phase in if phase == .active { leftovers = VaultLeftover.find() } }
         } footer: {
             Text("使い魔がサイトを代わりに操作するためのログイン情報。hub で暗号化して保管し、チャットには出しません。項目を押すと Face ID のあとで本人だけが値を確かめられます。カードは下の「カード」欄へ。")
         }
