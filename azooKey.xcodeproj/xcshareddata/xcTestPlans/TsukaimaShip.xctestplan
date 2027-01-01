@@ -22,6 +22,7 @@
         "AudioDiagTests",
         "TsukaimaAlarmLogicTests",
         "TsukaimaAutoStopTests",
+        "TodayStoreTests",
         "BlindReplyTests",
         "ZenzOutputGuardTests",
         "AudioSafeTests"

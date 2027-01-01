@@ -36,12 +36,8 @@ struct TodayScreen: View {
 }
 
 struct TodayHomeView: View {
-    @State private var data: TodayJSON?
-    @State private var important: [(item: TodayJSON, isMail: Bool)] = []
-    @State private var surveyOpen = 0
-    @State private var error: String?
-    @State private var toast: String?
-    @State private var claudeUsage: TodayClaudeUsage?
+    /// 画面を作り直しても内容が消えないように、読み込みと内容は TodayStore が持つ
+    @ObservedObject private var store = TodayStore.shared
     @EnvironmentObject private var rec: TsukaimaRecorderEngine
     @Environment(\.scenePhase) private var phase
 
@@ -51,10 +47,13 @@ struct TodayHomeView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 10) {
-                if let data {
+                if let data = store.data {
+                    if let stale = store.stale {
+                        staleRow(stale)
+                    }
                     content(data)
-                } else if let error {
-                    TodayLoadError(message: error) { Task { await load() } }
+                } else if let error = store.error {
+                    TodayLoadError(message: error) { Task { await store.refresh(force: true) } }
                 } else {
                     ProgressView().frame(maxWidth: .infinity).padding(.vertical, 60)
                 }
@@ -62,58 +61,58 @@ struct TodayHomeView: View {
             .padding(.horizontal, 16)
             .padding(.bottom, 24)
         }
-        .refreshable {
-            async let a: Void = load()
-            async let b: Void = loadClaudeUsage()
-            _ = await (a, b)
+        .refreshable { await store.refresh(force: true) }
+        // 最初の表示と、詳細から戻った時(既読などを反映)。重なりは TodayStore がまとめる
+        .onAppear {
+            if store.data != nil { TsukaimaPerf.shared.sinceLaunch(store.stale == nil ? "home" : "home(previous)") }
+            Task { await refreshAndReport() }
         }
-        .task { if data == nil { await load() } }
-        .task { if claudeUsage == nil { await loadClaudeUsage() } }
-        .onAppear { if data != nil { Task { await load() } } }  // 詳細から戻ったら既読などを反映
-        .onChange(of: phase) { _, p in if p == .active, data != nil { Task { await load() } } }
-        .todayToast($toast)
+        .onChange(of: phase) { _, p in if p == .active { Task { await refreshAndReport() } } }
+        .todayToast(Binding(get: { store.toast }, set: { store.toast = $0 }))
     }
 
-    // Claude 使用量カード。失敗しても今日タブ本体には影響させない(カードが出ないだけ)
-    private func loadClaudeUsage() async {
-        claudeUsage = await TodayClaudeUsage.fetch()
+    private func refreshAndReport() async {
+        let wasEmpty = store.data == nil || store.stale != nil
+        await store.refresh()
+        if wasEmpty, store.data != nil, store.stale == nil { TsukaimaPerf.shared.sinceLaunch("home fresh") }
+        TsukaimaPerf.shared.flush()
     }
 
-    private func load() async {
-        do {
-            async let d = TodayAPI.get("/api/today")
-            async let n = TodayAPI.get("/api/notices", query: ["min_importance": "2", "limit": "8"])
-            async let m = TodayAPI.get("/api/mails", query: ["min_importance": "2", "limit": "8"])
-            async let sv = try? TodayAPI.get("/api/survey")
-            let (dv, nv, mv) = try await (d, n, m)
-            let svv = await sv
-            data = dv
-            let notices = nv.arr.map { (item: $0, isMail: false) }
-            let mails = mv.arr.map { (item: $0, isMail: true) }
-            important = (notices + mails).filter { !$0.item["read"].truthy }
-            surveyOpen = svv?["open"].arr.count ?? 0
-            error = nil
-        } catch {
-            if TodayAPI.isCancelled(error) { return }
-            if data == nil {
-                self.error = TodayAPI.message(error)
-            } else {
-                toast = "更新できませんでした(\(TodayAPI.message(error)))"
+    /// 前回の内容を出している間の 1 行。更新に失敗した時は押して読み直せる
+    private func staleRow(_ stale: TodayStore.Stale) -> some View {
+        let clock = Date.FormatStyle().hour().minute()
+        let time = stale.at.formatted(stale.sameDay ? clock : clock.month().day())
+        return HStack(spacing: 8) {
+            if store.loading { ProgressView().controlSize(.small) }
+            Text("\(time) の内容")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 0)
+            if !store.loading {
+                Button {
+                    Task { await store.refresh(force: true) }
+                } label: {
+                    Text("再読み込み").font(.caption.weight(.semibold))
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
             }
         }
+        .frame(minHeight: 44)
+        .accessibilityIdentifier("today.stale")
     }
 
     @ViewBuilder
     private func content(_ d: TodayJSON) -> some View {
-        if let claudeUsage {
+        if let claudeUsage = store.claudeUsage {
             TodayClaudeUsageCard(usage: claudeUsage)
         }
 
         // ひまな時アンケート(未回答があるときだけ。以前は使い魔チャットの最上部に固定していて
         // スクロールしないと見えなかったため、今日タブのここに移した)
-        if surveyOpen > 0 {
+        if store.surveyOpen > 0 {
             NavigationLink(value: TodayRoute.survey) {
-                TodayLinkRow(icon: "📮", label: "ひまな時アンケート(\(surveyOpen)問)", sub: "暇なときにでも")
+                TodayLinkRow(icon: "📮", label: "ひまな時アンケート(\(store.surveyOpen)問)", sub: "暇なときにでも")
             }
             .buttonStyle(.plain)
         }
@@ -139,7 +138,10 @@ struct TodayHomeView: View {
             .todayCard()
         }
 
-        TodayClassesSection(data: d, reload: { await load() }, toast: { toast = $0 })
+        if store.stale?.sameDay ?? true {
+            TodayClassesSection(data: d, reload: { await store.refresh(force: true) }, toast: { store.toast = $0 })
+                .disabled(store.stale != nil)
+        }
         scheduleBlock(d)
         trpgBlock(d)
         deadlinesBlock(d)
@@ -152,7 +154,8 @@ struct TodayHomeView: View {
     private func recordButton(_ d: TodayJSON) -> some View {
         switch rec.phase {
         case .idle:
-            let cur = d["current"]
+            // 前回の内容の授業名で録音を始めない
+            let cur = store.stale == nil ? d["current"] : TodayJSON.null
             let title = cur.truthy ? "\(cur["title"].s) を録音" : "録音して文字起こし"
             Button {
                 rec.start(course: cur.truthy ? cur["title"].s : nil)
@@ -179,7 +182,10 @@ struct TodayHomeView: View {
         let all = d["orders"].arr + d["orders_recent"].arr
         let top = TodayOrderLogic.pickTop(all)
         if let top {
-            TodayOrderCard(order: top, reload: { await load() }, toast: { toast = $0 })
+            TodayOrderCard(order: top, reload: { await store.refresh(force: true) }, toast: { store.toast = $0 })
+                // 承認と支払いは新しい内容が届いてから(済んだ注文をもう一度承認しないように)
+                .disabled(store.stale != nil)
+                .opacity(store.stale != nil ? 0.6 : 1)
         }
         let others = all.filter { $0 != top }
         if !others.isEmpty {
@@ -268,10 +274,10 @@ struct TodayHomeView: View {
     @ViewBuilder
     private func importantBlock() -> some View {
         TodaySectionHeader(title: "未読の重要なもの")
-        if important.isEmpty {
+        if store.important.isEmpty {
             TodayEmpty(text: "重要な未読はありません")
         }
-        ForEach(Array(important.enumerated()), id: \.offset) { _, x in
+        ForEach(Array(store.important.enumerated()), id: \.offset) { _, x in
             let card = TodayItemCard(item: x.item, isMail: x.isMail)
             NavigationLink(value: card.route) { card }.buttonStyle(.plain)
         }
