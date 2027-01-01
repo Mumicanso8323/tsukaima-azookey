@@ -199,6 +199,7 @@
 				TransferUITests.swift,
 				SecretInputUITests.swift,
 				TodayCacheUITests.swift,
+				VaultListUITests.swift,
 			);
 			target = 1A3DC1E22500D44E002CAA93 /* azooKeyUITests */;
 		};

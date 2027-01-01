@@ -23,6 +23,7 @@
         "TsukaimaAlarmLogicTests",
         "TsukaimaAutoStopTests",
         "TodayStoreTests",
+        "VaultRevealTests",
         "BlindReplyTests",
         "ZenzOutputGuardTests",
         "AudioSafeTests"
@@ -37,6 +38,8 @@
       "selectedTests": [
         "RecordingBannerUITests",
         "TodayCacheUITests",
+        "VaultListUITests",
+        "VaultRevealUITests",
         "WebInAppUITests"
       ]
     }

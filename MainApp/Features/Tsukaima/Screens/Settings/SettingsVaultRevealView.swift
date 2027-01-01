@@ -74,8 +74,16 @@ enum VaultAPI {
     static let revealCoalescer = VaultRevealCoalescer()
     /// 実際に値を取りに行った回数(UI テストの試験台が見せる。値ではなく回数だけ)
     static var revealCount = 0
-    private static let mockSites = [SettingsVaultSite(site: "fanatical", login: true, password: true, totp: false, history: 1),
-                                    SettingsVaultSite(site: "mock-2fa", login: true, password: true, totp: true, history: 0)]
+    private static let mockSites = ProcessInfo.processInfo.arguments.contains("--vault-many") ? manyMockSites : [
+        SettingsVaultSite(site: "fanatical", login: true, password: true, totp: false, history: 1),
+        SettingsVaultSite(site: "mock-2fa", login: true, password: true, totp: true, history: 0)]
+    /// `--vault-many`(UI テスト専用)の偽の項目。9 件以上で、索引と検索のある一覧が出る。見出しは # A〜Z 他 の 28 個
+    private static let manyMockSites = ["123mart", "alpha", "Bravo", "charlie", "Delta", "echo", "foxtrot", "Golf", "hotel",
+                                        "india", "Juliett", "kilo", "lima", "Mike", "november", "oscar", "Papa", "quebec",
+                                        "romeo", "Sierra", "tango", "uniform", "Victor", "whiskey", "xray", "yankee",
+                                        "Zulu", "見本銀行"].map {
+        SettingsVaultSite(site: $0 + "-mock", login: true, password: true, totp: false, history: 0)
+    }
 
     /// 保存。返りは保存後の一覧
     static func save(_ body: [String: Any]) async throws -> [SettingsVaultSite] {
