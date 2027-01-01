@@ -21,6 +21,7 @@
         "ConverseAudioPolicyTests",
         "AudioDiagTests",
         "TsukaimaAlarmLogicTests",
+        "TsukaimaAutoStopTests",
         "BlindReplyTests",
         "ZenzOutputGuardTests",
         "AudioSafeTests"
@@ -33,6 +34,7 @@
         "name": "azooKeyUITests"
       },
       "selectedTests": [
+        "RecordingBannerUITests",
         "WebInAppUITests"
       ]
     }
