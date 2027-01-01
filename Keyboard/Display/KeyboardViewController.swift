@@ -52,9 +52,9 @@ final class KeyboardViewController: UIInputViewController {
     private static var keyboardViewHost: KeyboardHostingController<Keyboard>?
     private static var loadedInstanceCount: Int = 0
     /// 使い魔azooKey: 実際に生きているインスタンスの数(init〜deinit)。
-    /// 上の loadedInstanceCount(viewDidLoad で +1・viewWillDisappear で -1)は、iOS 26/27 では対にならず
-    /// (同じインスタンスが何度も出入りして負に振れる/viewWillDisappear が来ないまま増える)、
-    /// 「多すぎる」の判定が誤って立って fatalError でキーボードが落ちていた(10/1〜11/11 に 89 回・端末のパンくず
+    /// 上の loadedInstanceCount はこのプロセスで viewDidLoad が走った回数(記録の番号)。以前は viewWillDisappear で
+    /// 引いていたが、iOS 26/27 では対にならず負の値になった。以前は「多すぎる」の判定にも使っていて、
+    /// 誤って立って fatalError でキーボードが落ちていた(10/1〜11/11 に 89 回・端末のパンくず
     /// 「fatal: too many instances (N)」と MetricKit の SIGTRAP が秒単位で一致)。判定はこちらの数で行う。
     nonisolated(unsafe) private static var liveInstanceCount: Int = 0
     nonisolated(unsafe) private static let liveInstanceLock = NSLock()
@@ -460,7 +460,6 @@ final class KeyboardViewController: UIInputViewController {
         debug("KeyboardViewController.viewWillDisappear: キーボードが閉じられます")
         KeyboardViewController.action.closeKeyboard()
         KeyboardViewController.variableStates.closeKeyboard()
-        KeyboardViewController.loadedInstanceCount -= 1
         super.viewWillDisappear(animated)
     }
 
